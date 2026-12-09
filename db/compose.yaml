@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:17
+    container_name: simulazione-esame-official
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: simulazioneofficial-2026
+      POSTGRES_DB: simulazioneofficial
+    ports:
+      - "5432:5432"
+    volumes:
+      - official-data:/var/lib/postgresql/data
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: simulazione-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@simulazioneofficial.it
+      PGADMIN_DEFAULT_PASSWORD: simulazioneofficial-2026
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      - db
+
+volumes:
+  official-data:
+  pgadmin-data:
