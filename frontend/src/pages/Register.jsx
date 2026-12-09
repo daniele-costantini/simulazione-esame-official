@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import './Auth.css';
+import './Register.css';
 
 export default function Register() {
     const navigate = useNavigate();
@@ -28,24 +28,24 @@ export default function Register() {
     }
 
     return (
-        <main className="auth">
+        <main className="register">
             <h1>Registrati</h1>
             <form onSubmit={gestisciInvio}>
                 <label>
                     Nome
-                    <input name="nome" value={form.nome} onChange={cambia} required />
+                    <input name="nome" placeholder="Mario" value={form.nome} onChange={cambia} required />
                 </label>
                 <label>
                     Cognome
-                    <input name="cognome" value={form.cognome} onChange={cambia} required />
+                    <input name="cognome" placeholder="Rossi" value={form.cognome} onChange={cambia} required />
                 </label>
                 <label>
                     Email
-                    <input name="email" type="email" value={form.email} onChange={cambia} required />
+                    <input name="email" placeholder="nome@azienda.it" type="email" value={form.email} onChange={cambia} required />
                 </label>
                 <label>
                     Password
-                    <input name="password" type="password" value={form.password} onChange={cambia} required />
+                    <input name="password" placeholder="Scegli una password" type="password" value={form.password} onChange={cambia} required />
                 </label>
                 {errore && <p role="alert">{errore}</p>}
                 <button type="submit" disabled={invio}>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/Auth';
-import './Auth.css';
+import { useAuth } from '../context/useAuth';
+import './Login.css';
 
 export default function Login() {
     const { login } = useAuth();
@@ -26,13 +26,14 @@ export default function Login() {
     }
 
     return (
-        <main className="auth">
+        <main className="login">
             <h1>Accedi</h1>
             <form onSubmit={gestisciInvio}>
                 <label>
                     Email
                     <input
                         type="email"
+                        placeholder="nome@azienda.it"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         required
@@ -42,6 +43,7 @@ export default function Login() {
                     Password
                     <input
                         type="password"
+                        placeholder="La tua password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
