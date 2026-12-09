@@ -228,6 +228,43 @@ router.patch('/:id/disattiva', soloReferente, async (req, res) => {
     res.json(rows[0]);
 });
 
+// PATCH /api/corsi/:id/riattiva
+// Riattiva un corso disattivato: torna assegnabile (solo referente).
+router.patch('/:id/riattiva', soloReferente, async (req, res) => {
+    const { id } = req.params;
+
+    // 1. Validazione
+    if (!/^\d+$/.test(id)) {
+        return res.status(400).json({ errore: 'id non valido' });
+    }
+
+    // 2. Riattivazione. Il controllo su attivo nel WHERE evita di riattivare due volte.
+    const { rows } = await pool.query(
+        `UPDATE corsi
+         SET attivo = TRUE
+         WHERE corso_id = $1 AND attivo = FALSE
+         RETURNING corso_id AS "corsoId",
+                   titolo   AS "titolo",
+                   attivo   AS "attivo"`,
+        [Number(id)]
+    );
+
+    if (rows.length === 0) {
+        // Nessuna riga modificata: il corso non esiste oppure era già attivo
+        const { rowCount } = await pool.query(
+            'SELECT 1 FROM corsi WHERE corso_id = $1',
+            [Number(id)]
+        );
+        if (rowCount === 0) {
+            return res.status(404).json({ errore: 'Corso non trovato' });
+        }
+        return res.status(409).json({ errore: 'Il corso è già attivo' });
+    }
+
+    // 3. 200 + il corso riattivato
+    res.json(rows[0]);
+});
+
 // DELETE /api/corsi/:id
 // Elimina un corso. Non si può eliminare se ha assegnazioni collegate (solo referente).
 router.delete('/:id', soloReferente, async (req, res) => {

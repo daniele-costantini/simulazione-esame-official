@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const jwt = require('jsonwebtoken');
 const pool = require('../db');
-const { verificaToken } = require('../middleware/auth');
+const { verificaToken, opzioniCookie, NOME_COOKIE, DURATA_MS } = require('../middleware/auth');
 const { soloReferente } = require('../middleware/ruolo');
 
 // POST /api/utenti/register
@@ -49,7 +49,8 @@ router.post('/register', async (req, res) => {
 });
 
 // POST /api/utenti/login
-// Verifica le credenziali e restituisce un token JWT + dati utente
+// Verifica le credenziali. Il token JWT viene messo in un cookie HttpOnly (non leggibile dal JavaScript
+// della pagina) e restituito anche nel corpo, per i client API che usano "Authorization: Bearer".
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
 
@@ -82,7 +83,38 @@ router.post('/login', async (req, res) => {
     { expiresIn: '8h' }
   );
 
+  res.cookie(NOME_COOKIE, token, { ...opzioniCookie(), maxAge: DURATA_MS });
   res.json({ token, utente });
+});
+
+// POST /api/utenti/logout
+// Cancella il cookie di sessione. Pubblica: il cookie HttpOnly non si può cancellare dal frontend.
+router.post('/logout', (_req, res) => {
+  res.clearCookie(NOME_COOKIE, opzioniCookie());
+  res.status(204).end();
+});
+
+// GET /api/utenti/me
+// Dati dell'utente della sessione corrente. Serve al frontend, che non conserva nulla nel browser,
+// per sapere chi è loggato quando la pagina si apre o si ricarica.
+router.get('/me', verificaToken, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT utente_id AS "utenteId",
+            nome      AS "nome",
+            cognome   AS "cognome",
+            email     AS "email",
+            ruolo     AS "ruolo"
+     FROM utenti
+     WHERE utente_id = $1`,
+    [req.utente.utenteId]
+  );
+
+  // Il token è valido ma l'utente non esiste più
+  if (rows.length === 0) {
+    return res.status(401).json({ errore: 'Utente non più esistente' });
+  }
+
+  res.json(rows[0]);
 });
 
 // GET /api/utenti
