@@ -2,7 +2,7 @@
 
 Piattaforma interna per gestire i percorsi formativi dei dipendenti. I referenti Academy creano i corsi, li organizzano per categoria e li assegnano ai dipendenti; i dipendenti consultano i corsi assegnati, vedono le scadenze e segnano i corsi come completati. I referenti consultano anche le statistiche di avanzamento per mese e categoria.
 
-**Stato del progetto:** database e REST API completi (cartelle `db/` e `api/`). Il frontend non è ancora stato realizzato.
+**Stato del progetto:** database, REST API e frontend completi (cartelle `db/`, `api/` e `frontend/`).
 
 ## Struttura
 
@@ -19,6 +19,19 @@ api/
     db.js          connessione a PostgreSQL
     middleware/    auth.js (token), ruolo.js (permessi), errori.js
     routes/        utenti, categorie, corsi, assegnazioni, statistiche
+frontend/          React + Vite (React Router)
+  src/
+    main.jsx       punto di ingresso: BrowserRouter e AuthProvider
+    App.jsx        elenco delle route e dei ruoli che possono aprirle
+    api.js         chiamate al backend (la sessione viaggia nel cookie, qui non si gestisce nessun token)
+    formato.js     formattazione di date e mesi, costruzione delle query string
+    context/       Auth.jsx: utente loggato, login e logout (in memoria: nel browser non si salva nulla)
+                   useAuth.js: il contesto e l'hook `useAuth()` per leggerlo
+    components/    Protetta (blocca le pagine senza login o col ruolo sbagliato),
+                   Layout (barra di navigazione e logout), Modale, Conferma, BadgeStato
+    pages/         Login, Register
+      dipendente/  MieiCorsi
+      referente/   Corsi, Assegnazioni, Statistiche
 ```
 
 Le query in `db/queries/` servono per provare la logica in pgAdmin. Nel codice le stesse query sono scritte dentro le route di `api/src/routes/`.
@@ -42,7 +55,14 @@ Requisiti: Node.js 20.12 o successivo (serve `process.loadEnvFile`), Docker.
    copy .env.example .env      # poi compilare i valori (vedi sotto)
    npm run dev                 # oppure: npm start
    ```
-   Le API rispondono su http://localhost:3000.
+   Le API rispondono su http://localhost:3000. Con `npm run dev` il server si riavvia da solo a ogni modifica; con `npm start` va riavviato a mano.
+
+3. **Frontend.** Dalla cartella `frontend/`, con le API già avviate:
+   ```powershell
+   npm install
+   npm run dev
+   ```
+   L'app si apre su http://localhost:5173. Le chiamate a `/api` vengono inoltrate da Vite alle API su `localhost:3000` (vedi `vite.config.js`), quindi non servono altre impostazioni. Per accedere si usano le credenziali di test qui sotto.
 
 ### Variabili d'ambiente (`api/.env`)
 
@@ -72,14 +92,43 @@ Il file `.env` non va consegnato né pubblicato: contiene password e segreto del
 
 I dati di test comprendono assegnazioni in tutti gli stati (anche scadute) distribuite tra settembre e dicembre 2026, per provare filtri e statistiche.
 
+## Pagine del frontend
+
+| Percorso | Chi può aprirla | Cosa si fa |
+|---|---|---|
+| `/login` | Tutti | Accesso. Dopo il login il referente va a `/corsi`, il dipendente a `/miei-corsi`. |
+| `/register` | Tutti | Registrazione di un nuovo dipendente. |
+| `/miei-corsi` | Dipendente | Riepilogo personale (corsi assegnati, completati, da completare e percentuale), elenco dei corsi con filtro per stato e completamento. |
+| `/corsi` | Referente | Elenco corsi con filtri per categoria e stato. Crea, modifica, disattiva, riattiva ed elimina. |
+| `/assegnazioni` | Referente | Elenco assegnazioni con filtri per stato, dipendente, categoria, corso e scadenza. Assegna un corso, cambia la scadenza, annulla. |
+| `/statistiche` | Referente | Assegnazioni e completamenti per mese e categoria, con filtri e percentuali. |
+
+- Se la sessione scade mentre si usa l'app, la prima richiesta che riceve `401` riporta al login.
+- Chi non ha fatto il login viene mandato a `/login`; chi apre una pagina non adatta al suo ruolo torna alla propria home.
+- Il pulsante **Esci** è nella barra in alto. Eliminare un corso, disattivarlo, annullare un'assegnazione, segnare un corso come completato e uscire dall'account chiedono sempre una conferma.
+- Questi controlli nel frontend servono solo a mostrare le pagine giuste: la sicurezza vera è nel backend, che verifica token e ruolo a ogni richiesta (`401` e `403`).
+
 ## REST API
 
-Tutte le route, tranne registrazione e login, richiedono l'header `Authorization: Bearer <token>`. Il token si ottiene dal login. Senza token valido la risposta è `401`; se il ruolo non basta è `403`.
+Tutte le route, tranne registrazione, login e logout, richiedono una sessione valida. Senza sessione valida la risposta è `401`; se il ruolo non basta è `403`.
+
+**Come funziona la sessione.** Al login il backend mette il token JWT in un cookie `token` con questi attributi:
+
+| Attributo | Perché |
+|---|---|
+| `HttpOnly` | il JavaScript della pagina non può leggerlo: un attacco XSS non può rubare il token (con `localStorage` invece sì) |
+| `SameSite=Strict` | il browser non lo invia nelle richieste partite da altri siti: protegge da CSRF |
+| `Secure` (solo con `NODE_ENV=production`) | viaggia solo su HTTPS; in locale su `http://localhost` è disattivato |
+| `Path=/api` | viene inviato solo alle API, non a ogni file del frontend |
+
+Il frontend non salva nulla nel browser. Quando la pagina si apre o si ricarica chiede chi è loggato a `GET /api/utenti/me`, e per uscire chiama `POST /api/utenti/logout`, che cancella il cookie. Funziona perché frontend e API stanno sulla stessa origine: in sviluppo con il proxy di Vite, in produzione perché `api/` serve il frontend compilato.
+
+Per usare le API da un client che non gestisce i cookie (Postman, curl) si può inviare il token anche come header `Authorization: Bearer <token>`: il login lo restituisce nel corpo della risposta.
 
 | # | Metodo | Endpoint | Descrizione | Ruolo | Body / Parametri | Risposte |
 |---|--------|----------|-------------|-------|------------------|----------|
 | 1 | POST | `/api/utenti/register` | Registra un nuovo utente (ruolo sempre `Dipendente`) | Pubblico | `nome`, `cognome`, `email`, `password` | `201` utente · `400` dati non validi · `409` email già registrata |
-| 2 | POST | `/api/utenti/login` | Login: restituisce il token JWT e i dati utente | Pubblico | `email`, `password` | `200` token + utente · `400` · `401` credenziali errate |
+| 2 | POST | `/api/utenti/login` | Login: imposta il cookie di sessione `HttpOnly` e restituisce token e dati utente | Pubblico | `email`, `password` | `200` token + utente · `400` · `401` credenziali errate |
 | 3 | GET | `/api/utenti` | Elenco dei dipendenti | Referente | Query: `ricerca` (nome, cognome o email) | `200` · `401` · `403` |
 | 4 | GET | `/api/categorie` | Elenco delle categorie | Autenticato | – | `200` · `401` |
 | 5 | GET | `/api/corsi` | Elenco dei corsi, con il numero di assegnazioni | Referente | Query: `categoria` (id), `attivo` (`true`/`false`) | `200` · `400` · `401` · `403` |
@@ -95,6 +144,9 @@ Tutte le route, tranne registrazione e login, richiedono l'header `Authorization
 | 15 | PATCH | `/api/assegnazioni-corsi/{id}/completa` | Segna come completata una propria assegnazione | Dipendente | Path: `id` | `200` · `401` · `403` non è tua · `404` · `409` non in corso |
 | 16 | PATCH | `/api/assegnazioni-corsi/{id}/annulla` | Annulla una assegnazione in corso | Referente | Path: `id` | `200` · `401` · `403` · `404` · `409` non in corso |
 | 17 | GET | `/api/statistiche/academy` | Assegnazioni, completamenti e percentuale per mese e categoria | Referente | Query: `mese` (`YYYY-MM`), `da`, `a` (`YYYY-MM-DD`), `categoria` (nome), `dipendente` (id) | `200` · `400` · `401` · `403` |
+| 18 | PATCH | `/api/corsi/{id}/riattiva` | Riattiva un corso disattivato: torna assegnabile | Referente | Path: `id` | `200` · `401` · `403` · `404` · `409` già attivo |
+| 19 | POST | `/api/utenti/logout` | Logout: cancella il cookie di sessione | Pubblico | – | `204` |
+| 20 | GET | `/api/utenti/me` | Dati dell'utente della sessione corrente (serve al frontend per ripristinare la sessione) | Autenticato | – | `200` utente · `401` |
 
 Esempio di risposta del punto 17:
 
@@ -109,6 +161,6 @@ Esempio di risposta del punto 17:
 - **Stati di una assegnazione:** `Assegnato`, `Completato`, `Scaduto`, `Annullato`. `Scaduto` non è salvato nel database: è calcolato per le assegnazioni ancora `Assegnato` con scadenza passata, ed è filtrabile come gli altri stati.
 - **Utente e ruolo** arrivano sempre dal token, mai dal body o dai parametri: un dipendente non può vedere o modificare le assegnazioni di un altro.
 - **Statistiche:** il mese è quello della data di assegnazione; le assegnazioni annullate non sono conteggiate.
-- **Corsi non attivi** non possono essere assegnati; un corso con assegnazioni collegate (anche annullate) non può essere eliminato, ma solo disattivato.
+- **Corsi non attivi** non possono essere assegnati; un corso con assegnazioni collegate (anche annullate) non può essere eliminato, ma solo disattivato. Un corso disattivato si può riattivare (`/riattiva`).
 - **Validazioni lato server:** email obbligatoria e univoca, password non vuota, titolo e categoria del corso obbligatori, durata maggiore di zero, scadenza non precedente alla data di assegnazione, stato tra quelli previsti. Una parte è garantita anche dai vincoli del database (`db/schema.sql`).
 - **Percorsi fissi e `/:id`:** in Express i percorsi con più segmenti (come `/{id}/completa`) non si sovrappongono a `/{id}`.
