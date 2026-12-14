@@ -166,18 +166,7 @@ router.post('/', soloReferente, async (req, res) => {
 
 // PATCH /api/assegnazioni-corsi/:id/annulla
 router.patch('/:id/annulla', soloReferente, async (req, res) => {
-    const { id } = req.params;
-
-    const { rows: esistente } = await pool.query(
-        'SELECT stato FROM assegnazioni WHERE assegnazione_id = $1',
-        [Number(id)]
-    );
-    if (esistente.length === 0) {
-        return res.status(404).json({ errore: 'Assegnazione non trovata' });
-    }
-    if (esistente[0].stato !== 'Assegnato') {
-        return res.status(409).json({ errore: 'Solo le assegnazioni in corso possono essere annullate' });
-    }
+    const id = Number(req.params.id);
 
     const { rows } = await pool.query(
         `UPDATE assegnazioni
@@ -187,13 +176,21 @@ router.patch('/:id/annulla', soloReferente, async (req, res) => {
                    utente_id        AS "utenteId",
                    corso_id         AS "corsoId",
                    stato            AS "stato"`,
-        [Number(id)]
+        [id]
     );
-    if (rows.length === 0) {
-        return res.status(409).json({ errore: 'Solo le assegnazioni in corso possono essere annullate' });
+    if (rows.length > 0) {
+        return res.json(rows[0]);
     }
 
-    res.json(rows[0]);
+    // Nessuna riga modificata: o l'assegnazione non esiste, o non è in corso
+    const { rowCount } = await pool.query(
+        'SELECT 1 FROM assegnazioni WHERE assegnazione_id = $1',
+        [id]
+    );
+    if (rowCount === 0) {
+        return res.status(404).json({ errore: 'Assegnazione non trovata' });
+    }
+    res.status(409).json({ errore: 'Solo le assegnazioni in corso possono essere annullate' });
 });
 
 // PATCH /api/assegnazioni-corsi/:id        modifica data scadenza
@@ -239,22 +236,8 @@ router.patch('/:id', soloReferente, async (req, res) => {
 
 // PATCH /api/assegnazioni-corsi/:id/completa
 router.patch('/:id/completa', soloDipendente, async (req, res) => {
-    const { id } = req.params;
+    const id = Number(req.params.id);
     const utenteId = req.utente.utenteId;
-
-    const { rows: esistente } = await pool.query(
-        'SELECT utente_id AS "utenteId", stato FROM assegnazioni WHERE assegnazione_id = $1',
-        [Number(id)]
-    );
-    if (esistente.length === 0) {
-        return res.status(404).json({ errore: 'Assegnazione non trovata' });
-    }
-    if (esistente[0].utenteId !== utenteId) {
-        return res.status(403).json({ errore: 'Non puoi completare l\'assegnazione di un altro utente' });
-    }
-    if (esistente[0].stato !== 'Assegnato') {
-        return res.status(409).json({ errore: 'L\'assegnazione non è in corso (già completata o annullata)' });
-    }
 
     const { rows } = await pool.query(
         `UPDATE assegnazioni
@@ -264,13 +247,24 @@ router.patch('/:id/completa', soloDipendente, async (req, res) => {
          RETURNING assegnazione_id      AS "assegnazioneId",
                    stato                AS "stato",
                    data_completamento   AS "dataCompletamento"`,
-        [Number(id), utenteId]
+        [id, utenteId]
     );
-    if (rows.length === 0) {
-        return res.status(409).json({ errore: 'L\'assegnazione non è in corso (già completata o annullata)' });
+    if (rows.length > 0) {
+        return res.json(rows[0]);
     }
 
-    res.json(rows[0]);
+    // Nessuna riga modificata: l'assegnazione non esiste, è di un altro utente o non è in corso
+    const { rows: esistente } = await pool.query(
+        'SELECT utente_id AS "utenteId" FROM assegnazioni WHERE assegnazione_id = $1',
+        [id]
+    );
+    if (esistente.length === 0) {
+        return res.status(404).json({ errore: 'Assegnazione non trovata' });
+    }
+    if (esistente[0].utenteId !== utenteId) {
+        return res.status(403).json({ errore: 'Non puoi completare l\'assegnazione di un altro utente' });
+    }
+    res.status(409).json({ errore: 'L\'assegnazione non è in corso (già completata o annullata)' });
 });
 
 module.exports = router;
