@@ -1,38 +1,20 @@
 const router = require('express').Router();
 const pool = require('../db');
 const { soloReferente, soloDipendente } = require('../middleware/ruolo');
+const { validaId, interoOAssente, dataValida } = require('../validazione');
 
-// GET /api/assegnazioni-corsi
-router.get('/', async (req, res) => {
-    const { stato, categoria, corso, scadenzaEntro, dipendente } = req.query;
-    const isReferente = req.utente.ruolo === 'Referente Academy';
+router.param('id', validaId);
 
-    const STATI = ['Assegnato', 'Completato', 'Scaduto', 'Annullato'];
-    if (stato !== undefined && !STATI.includes(stato)) {
-        return res.status(400).json({ errore: 'stato non valido' });
-    }
-    if (categoria !== undefined && !/^\d+$/.test(categoria)) {
-        return res.status(400).json({ errore: 'categoria non valida' });
-    }
-    if (corso !== undefined && !/^\d+$/.test(corso)) {
-        return res.status(400).json({ errore: 'corso non valido' });
-    }
-    if (scadenzaEntro !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(scadenzaEntro)) {
-        return res.status(400).json({ errore: 'Formato data non valido (YYYY-MM-DD)' });
-    }
-    if (dipendente !== undefined) {
-        if (!isReferente) {
-            return res.status(403).json({ errore: 'Il filtro per dipendente è riservato al referente Academy' });
-        }
-        if (!/^\d+$/.test(dipendente)) {
-            return res.status(400).json({ errore: 'dipendente non valido' });
-        }
-    }
+// Colonne restituite da INSERT e UPDATE sulle assegnazioni
+const RESTITUISCI_ASSEGNAZIONE = `RETURNING assegnazione_id    AS "assegnazioneId",
+                       utente_id          AS "utenteId",
+                       corso_id           AS "corsoId",
+                       data_assegnazione  AS "dataAssegnazione",
+                       data_scadenza      AS "dataScadenza",
+                       stato              AS "stato"`;
 
-    const utenteFiltro = isReferente ? (dipendente ?? null) : req.utente.utenteId;
-
-    const { rows } = await pool.query(
-        `SELECT a.assegnazione_id       AS "assegnazioneId",
+// Colonne di lista e dettaglio. Lo stato è quello effettivo (s.stato_effettivo, vedi DA_ASSEGNAZIONI)
+const COLONNE_ASSEGNAZIONE = `a.assegnazione_id       AS "assegnazioneId",
                 d.utente_id             AS "utenteId",
                 d.nome || ' ' || d.cognome AS "dipendente",
                 c.corso_id              AS "corsoId",
@@ -44,8 +26,10 @@ router.get('/', async (req, res) => {
                 a.data_scadenza         AS "dataScadenza",
                 s.stato_effettivo       AS "stato",
                 a.data_completamento    AS "dataCompletamento",
-                r.nome || ' ' || r.cognome AS "assegnatoDa"
-         FROM assegnazioni a
+                r.nome || ' ' || r.cognome AS "assegnatoDa"`;
+
+// Tabelle collegate; un'assegnazione "Assegnato" con scadenza passata risulta "Scaduto"
+const DA_ASSEGNAZIONI = `FROM assegnazioni a
          JOIN utenti d ON d.utente_id = a.utente_id
          JOIN utenti r ON r.utente_id = a.assegnato_da
          JOIN corsi c ON c.corso_id = a.corso_id
@@ -55,7 +39,40 @@ router.get('/', async (req, res) => {
                  WHEN a.stato = 'Assegnato' AND a.data_scadenza < CURRENT_DATE THEN 'Scaduto'
                  ELSE a.stato
              END AS stato_effettivo
-         ) s
+         ) s`;
+
+// GET /api/assegnazioni-corsi
+router.get('/', async (req, res) => {
+    const { stato, categoria, corso, scadenzaEntro, dipendente } = req.query;
+    const isReferente = req.utente.ruolo === 'Referente Academy';
+
+    const STATI = ['Assegnato', 'Completato', 'Scaduto', 'Annullato'];
+    if (stato !== undefined && !STATI.includes(stato)) {
+        return res.status(400).json({ errore: 'stato non valido' });
+    }
+    if (!interoOAssente(categoria)) {
+        return res.status(400).json({ errore: 'categoria non valida' });
+    }
+    if (!interoOAssente(corso)) {
+        return res.status(400).json({ errore: 'corso non valido' });
+    }
+    if (scadenzaEntro !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(scadenzaEntro)) {
+        return res.status(400).json({ errore: 'Formato data non valido (YYYY-MM-DD)' });
+    }
+    if (dipendente !== undefined) {
+        if (!isReferente) {
+            return res.status(403).json({ errore: 'Il filtro per dipendente è riservato al referente Academy' });
+        }
+        if (!interoOAssente(dipendente)) {
+            return res.status(400).json({ errore: 'dipendente non valido' });
+        }
+    }
+
+    const utenteFiltro = isReferente ? (dipendente ?? null) : req.utente.utenteId;
+
+    const { rows } = await pool.query(
+        `SELECT ${COLONNE_ASSEGNAZIONE}
+         ${DA_ASSEGNAZIONI}
          WHERE ($1::INT IS NULL OR a.utente_id = $1::INT)
            AND ($2::VARCHAR IS NULL OR s.stato_effettivo = $2::VARCHAR)
            AND ($3::INT IS NULL OR c.categoria_id = $3::INT)
@@ -72,33 +89,10 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
     const { id } = req.params;
 
-    if (!/^\d+$/.test(id)) {
-        return res.status(400).json({ errore: 'id non valido' });
-    }
-
     const { rows } = await pool.query(
-        `SELECT a.assegnazione_id       AS "assegnazioneId",
-                d.utente_id             AS "utenteId",
-                d.nome || ' ' || d.cognome AS "dipendente",
-                c.corso_id              AS "corsoId",
-                c.titolo                AS "titolo",
-                c.descrizione           AS "descrizione",
-                cat.nome                AS "categoria",
-                c.durata_ore            AS "durataOre",
-                c.obbligatorio          AS "obbligatorio",
-                a.data_assegnazione     AS "dataAssegnazione",
-                a.data_scadenza         AS "dataScadenza",
-                CASE
-                    WHEN a.stato = 'Assegnato' AND a.data_scadenza < CURRENT_DATE THEN 'Scaduto'
-                    ELSE a.stato
-                END                     AS "stato",
-                a.data_completamento    AS "dataCompletamento",
-                r.nome || ' ' || r.cognome AS "assegnatoDa"
-         FROM assegnazioni a
-         JOIN utenti d ON d.utente_id = a.utente_id
-         JOIN utenti r ON r.utente_id = a.assegnato_da
-         JOIN corsi c ON c.corso_id = a.corso_id
-         JOIN categorie cat ON cat.categoria_id = c.categoria_id
+        `SELECT ${COLONNE_ASSEGNAZIONE},
+                c.descrizione           AS "descrizione"
+         ${DA_ASSEGNAZIONI}
          WHERE a.assegnazione_id = $1`,
         [Number(id)]
     );
@@ -124,8 +118,7 @@ router.post('/', soloReferente, async (req, res) => {
     if (!Number.isInteger(corsoId) || corsoId <= 0) {
         return res.status(400).json({ errore: 'Il corso è obbligatorio' });
     }
-    if (typeof dataScadenza !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dataScadenza)
-        || new Date(dataScadenza).toISOString().slice(0, 10) !== dataScadenza) {
+    if (!dataValida(dataScadenza)) {
         return res.status(400).json({ errore: 'Data di scadenza non valida (YYYY-MM-DD)' });
     }
 
@@ -155,12 +148,7 @@ router.post('/', soloReferente, async (req, res) => {
         const { rows } = await pool.query(
             `INSERT INTO assegnazioni (utente_id, corso_id, assegnato_da, data_scadenza)
              VALUES ($1, $2, $3, $4)
-             RETURNING assegnazione_id    AS "assegnazioneId",
-                       utente_id          AS "utenteId",
-                       corso_id           AS "corsoId",
-                       data_assegnazione  AS "dataAssegnazione",
-                       data_scadenza      AS "dataScadenza",
-                       stato              AS "stato"`,
+             ${RESTITUISCI_ASSEGNAZIONE}`,
             [utenteId, corsoId, req.utente.utenteId, dataScadenza]
         );
 
@@ -179,10 +167,6 @@ router.post('/', soloReferente, async (req, res) => {
 // PATCH /api/assegnazioni-corsi/:id/annulla
 router.patch('/:id/annulla', soloReferente, async (req, res) => {
     const { id } = req.params;
-
-    if (!/^\d+$/.test(id)) {
-        return res.status(400).json({ errore: 'id non valido' });
-    }
 
     const { rows: esistente } = await pool.query(
         'SELECT stato FROM assegnazioni WHERE assegnazione_id = $1',
@@ -217,11 +201,7 @@ router.patch('/:id', soloReferente, async (req, res) => {
     const { id } = req.params;
     const { dataScadenza } = req.body;
 
-    if (!/^\d+$/.test(id)) {
-        return res.status(400).json({ errore: 'id non valido' });
-    }
-    if (typeof dataScadenza !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dataScadenza)
-        || new Date(dataScadenza).toISOString().slice(0, 10) !== dataScadenza) {
+    if (!dataValida(dataScadenza)) {
         return res.status(400).json({ errore: 'Data di scadenza non valida (YYYY-MM-DD)' });
     }
 
@@ -241,12 +221,7 @@ router.patch('/:id', soloReferente, async (req, res) => {
             `UPDATE assegnazioni
              SET data_scadenza = $2
              WHERE assegnazione_id = $1 AND stato = 'Assegnato'
-             RETURNING assegnazione_id    AS "assegnazioneId",
-                       utente_id          AS "utenteId",
-                       corso_id           AS "corsoId",
-                       data_assegnazione  AS "dataAssegnazione",
-                       data_scadenza      AS "dataScadenza",
-                       stato              AS "stato"`,
+             ${RESTITUISCI_ASSEGNAZIONE}`,
             [Number(id), dataScadenza]
         );
         if (rows.length === 0) {
@@ -266,10 +241,6 @@ router.patch('/:id', soloReferente, async (req, res) => {
 router.patch('/:id/completa', soloDipendente, async (req, res) => {
     const { id } = req.params;
     const utenteId = req.utente.utenteId;
-
-    if (!/^\d+$/.test(id)) {
-        return res.status(400).json({ errore: 'id non valido' });
-    }
 
     const { rows: esistente } = await pool.query(
         'SELECT utente_id AS "utenteId", stato FROM assegnazioni WHERE assegnazione_id = $1',
