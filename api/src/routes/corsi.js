@@ -3,11 +3,9 @@ const pool = require('../db');
 const { soloReferente } = require('../middleware/ruolo');
 
 // GET /api/corsi
-// Elenco dei corsi con filtri opzionali ?categoria=<id>&attivo=true|false (solo referente)
 router.get('/', soloReferente, async (req, res) => {
     const { categoria, attivo } = req.query;
 
-    // 1. Validazione dei filtri
     if (categoria !== undefined && !/^\d+$/.test(categoria)) {
         return res.status(400).json({ errore: 'categoria non valida' });
     }
@@ -15,7 +13,6 @@ router.get('/', soloReferente, async (req, res) => {
         return res.status(400).json({ errore: 'attivo deve essere true o false' });
     }
 
-    // 2. Query: i filtri assenti diventano NULL e non restringono il risultato
     const { rows } = await pool.query(
        `SELECT c.corso_id             AS "corsoId",
             c.titolo               AS "titolo",
@@ -40,16 +37,13 @@ router.get('/', soloReferente, async (req, res) => {
 });
 
 // GET /api/corsi/:id
-// Dettaglio di un corso (solo referente)
 router.get('/:id', soloReferente, async (req, res) => {
     const { id } = req.params;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
 
-    // 2. Query
     const { rows } = await pool.query(
         `SELECT c.corso_id             AS "corsoId",
                 c.titolo               AS "titolo",
@@ -65,7 +59,6 @@ router.get('/:id', soloReferente, async (req, res) => {
         [Number(id)]
     );
 
-    // 3. Corso inesistente
     if (rows.length === 0) {
         return res.status(404).json({ errore: 'Corso non trovato' });
     }
@@ -74,11 +67,9 @@ router.get('/:id', soloReferente, async (req, res) => {
 });
 
 // POST /api/corsi
-// Crea un nuovo corso, sempre attivo (solo referente)
 router.post('/', soloReferente, async (req, res) => {
     const { titolo, descrizione, categoriaId, durataOre, obbligatorio } = req.body;
 
-    // 1. Validazione
     if (typeof titolo !== 'string' || titolo.trim() === '') {
         return res.status(400).json({ errore: 'Il titolo è obbligatorio' });
     }
@@ -99,7 +90,6 @@ router.post('/', soloReferente, async (req, res) => {
     }
 
     try {
-        // 2. Inserimento (parametri separati, mai concatenati)
         const { rows } = await pool.query(
             `INSERT INTO corsi (titolo, descrizione, categoria_id, durata_ore, obbligatorio)
              VALUES ($1, $2, $3, $4, $5)
@@ -113,10 +103,8 @@ router.post('/', soloReferente, async (req, res) => {
             [titolo.trim(), descrizione?.trim() || null, categoriaId, durataOre, obbligatorio ?? false]
         );
 
-        // 3. 201 Created + il corso appena creato
         res.status(201).json(rows[0]);
     } catch (err) {
-        // 23503 = chiave esterna violata (categoria inesistente)
         if (err.code === '23503') {
             return res.status(400).json({ errore: 'Categoria inesistente' });
         }
@@ -125,13 +113,10 @@ router.post('/', soloReferente, async (req, res) => {
 });
 
 // PUT /api/corsi/:id
-// Modifica i dati di un corso: titolo, descrizione, categoria, durata, obbligatorietà (solo referente).
-// Non cambia lo stato attivo/non attivo (ci pensa /disattiva).
 router.put('/:id', soloReferente, async (req, res) => {
     const { id } = req.params;
     const { titolo, descrizione, categoriaId, durataOre, obbligatorio } = req.body;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
@@ -155,7 +140,6 @@ router.put('/:id', soloReferente, async (req, res) => {
     }
 
     try {
-        // 2. Aggiornamento
         const { rows } = await pool.query(
             `UPDATE corsi
              SET titolo       = $2,
@@ -174,15 +158,12 @@ router.put('/:id', soloReferente, async (req, res) => {
             [Number(id), titolo.trim(), descrizione?.trim() || null, categoriaId, durataOre, obbligatorio ?? false]
         );
 
-        // 3. Corso inesistente
         if (rows.length === 0) {
             return res.status(404).json({ errore: 'Corso non trovato' });
         }
 
-        // 4. 200 + il corso aggiornato
         res.json(rows[0]);
     } catch (err) {
-        // 23503 = chiave esterna violata (categoria inesistente)
         if (err.code === '23503') {
             return res.status(400).json({ errore: 'Categoria inesistente' });
         }
@@ -191,17 +172,13 @@ router.put('/:id', soloReferente, async (req, res) => {
 });
 
 // PATCH /api/corsi/:id/disattiva
-// Disattiva un corso: non potrà più essere usato per nuove assegnazioni.
-// Le assegnazioni già esistenti non vengono toccate (solo referente).
 router.patch('/:id/disattiva', soloReferente, async (req, res) => {
     const { id } = req.params;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
 
-    // 2. Disattivazione. Il controllo su attivo nel WHERE evita di disattivare due volte.
     const { rows } = await pool.query(
         `UPDATE corsi
          SET attivo = FALSE
@@ -213,7 +190,6 @@ router.patch('/:id/disattiva', soloReferente, async (req, res) => {
     );
 
     if (rows.length === 0) {
-        // Nessuna riga modificata: il corso non esiste oppure era già disattivato
         const { rowCount } = await pool.query(
             'SELECT 1 FROM corsi WHERE corso_id = $1',
             [Number(id)]
@@ -224,21 +200,17 @@ router.patch('/:id/disattiva', soloReferente, async (req, res) => {
         return res.status(409).json({ errore: 'Il corso è già disattivato' });
     }
 
-    // 3. 200 + il corso disattivato
     res.json(rows[0]);
 });
 
 // PATCH /api/corsi/:id/riattiva
-// Riattiva un corso disattivato: torna assegnabile (solo referente).
 router.patch('/:id/riattiva', soloReferente, async (req, res) => {
     const { id } = req.params;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
 
-    // 2. Riattivazione. Il controllo su attivo nel WHERE evita di riattivare due volte.
     const { rows } = await pool.query(
         `UPDATE corsi
          SET attivo = TRUE
@@ -250,7 +222,6 @@ router.patch('/:id/riattiva', soloReferente, async (req, res) => {
     );
 
     if (rows.length === 0) {
-        // Nessuna riga modificata: il corso non esiste oppure era già attivo
         const { rowCount } = await pool.query(
             'SELECT 1 FROM corsi WHERE corso_id = $1',
             [Number(id)]
@@ -261,21 +232,17 @@ router.patch('/:id/riattiva', soloReferente, async (req, res) => {
         return res.status(409).json({ errore: 'Il corso è già attivo' });
     }
 
-    // 3. 200 + il corso riattivato
     res.json(rows[0]);
 });
 
 // DELETE /api/corsi/:id
-// Elimina un corso. Non si può eliminare se ha assegnazioni collegate (solo referente).
 router.delete('/:id', soloReferente, async (req, res) => {
     const { id } = req.params;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
 
-    // 2. Il corso esiste?
     const { rowCount: esiste } = await pool.query(
         'SELECT 1 FROM corsi WHERE corso_id = $1',
         [Number(id)]
@@ -285,13 +252,10 @@ router.delete('/:id', soloReferente, async (req, res) => {
     }
 
     try {
-        // 3. Eliminazione. Se esistono assegnazioni, la chiave esterna lo impedisce.
         await pool.query('DELETE FROM corsi WHERE corso_id = $1', [Number(id)]);
 
-        // 4. 204 No Content
         res.status(204).end();
     } catch (err) {
-        // 23503 = chiave esterna violata (il corso ha assegnazioni collegate)
         if (err.code === '23503') {
             return res.status(409).json({
                 errore: 'Il corso ha assegnazioni collegate: non può essere eliminato, puoi disattivarlo'

@@ -3,15 +3,10 @@ const pool = require('../db');
 const { soloReferente, soloDipendente } = require('../middleware/ruolo');
 
 // GET /api/assegnazioni-corsi
-// Elenco assegnazioni con filtri opzionali.
-// Il dipendente vede solo le proprie, il referente tutte.
-// Filtri: ?stato=Assegnato|Completato|Scaduto|Annullato &categoria=<id> &corso=<id>
-//         &scadenzaEntro=YYYY-MM-DD &dipendente=<id> (quest'ultimo solo referente)
 router.get('/', async (req, res) => {
     const { stato, categoria, corso, scadenzaEntro, dipendente } = req.query;
     const isReferente = req.utente.ruolo === 'Referente Academy';
 
-    // 1. Validazione dei filtri
     const STATI = ['Assegnato', 'Completato', 'Scaduto', 'Annullato'];
     if (stato !== undefined && !STATI.includes(stato)) {
         return res.status(400).json({ errore: 'stato non valido' });
@@ -34,11 +29,8 @@ router.get('/', async (req, res) => {
         }
     }
 
-    // 2. Il dipendente è sempre limitato alle proprie assegnazioni (id dal token, mai dal client)
     const utenteFiltro = isReferente ? (dipendente ?? null) : req.utente.utenteId;
 
-    // 3. Query: i filtri assenti diventano NULL e non restringono il risultato.
-    // 'Scaduto' non è salvato: è una assegnazione ancora 'Assegnato' con scadenza passata.
     const { rows } = await pool.query(
         `SELECT a.assegnazione_id       AS "assegnazioneId",
                 d.utente_id             AS "utenteId",
@@ -77,17 +69,13 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/assegnazioni-corsi/:id
-// Dettaglio di una assegnazione.
-// Il dipendente può vedere solo le proprie, il referente tutte.
 router.get('/:id', async (req, res) => {
     const { id } = req.params;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
 
-    // 2. Query ('Scaduto' è calcolato: ancora 'Assegnato' con scadenza passata)
     const { rows } = await pool.query(
         `SELECT a.assegnazione_id       AS "assegnazioneId",
                 d.utente_id             AS "utenteId",
@@ -115,12 +103,10 @@ router.get('/:id', async (req, res) => {
         [Number(id)]
     );
 
-    // 3. Assegnazione inesistente
     if (rows.length === 0) {
         return res.status(404).json({ errore: 'Assegnazione non trovata' });
     }
 
-    // 4. Il dipendente può vedere solo le proprie assegnazioni
     if (req.utente.ruolo !== 'Referente Academy' && rows[0].utenteId !== req.utente.utenteId) {
         return res.status(403).json({ errore: 'Non puoi vedere l\'assegnazione di un altro utente' });
     }
@@ -129,13 +115,9 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/assegnazioni-corsi
-// Assegna un corso a un dipendente (solo referente).
-// Body: { "utenteId": 3, "corsoId": 4, "dataScadenza": "2027-03-31" }
-// Stato = 'Assegnato' e dataAssegnazione = oggi (default nel DB). Chi assegna arriva dal token.
 router.post('/', soloReferente, async (req, res) => {
     const { utenteId, corsoId, dataScadenza } = req.body;
 
-    // 1. Validazione
     if (!Number.isInteger(utenteId) || utenteId <= 0) {
         return res.status(400).json({ errore: 'Il dipendente è obbligatorio' });
     }
@@ -147,7 +129,6 @@ router.post('/', soloReferente, async (req, res) => {
         return res.status(400).json({ errore: 'Data di scadenza non valida (YYYY-MM-DD)' });
     }
 
-    // 2. Il destinatario esiste ed è un dipendente?
     const { rows: utenti } = await pool.query(
         'SELECT ruolo FROM utenti WHERE utente_id = $1',
         [utenteId]
@@ -159,7 +140,6 @@ router.post('/', soloReferente, async (req, res) => {
         return res.status(400).json({ errore: 'Il corso può essere assegnato solo a un dipendente' });
     }
 
-    // 3. Il corso esiste ed è attivo? Un corso non attivo non si assegna.
     const { rows: corsi } = await pool.query(
         'SELECT attivo FROM corsi WHERE corso_id = $1',
         [corsoId]
@@ -172,7 +152,6 @@ router.post('/', soloReferente, async (req, res) => {
     }
 
     try {
-        // 4. Inserimento (parametri separati, mai concatenati)
         const { rows } = await pool.query(
             `INSERT INTO assegnazioni (utente_id, corso_id, assegnato_da, data_scadenza)
              VALUES ($1, $2, $3, $4)
@@ -185,14 +164,11 @@ router.post('/', soloReferente, async (req, res) => {
             [utenteId, corsoId, req.utente.utenteId, dataScadenza]
         );
 
-        // 5. 201 Created + l'assegnazione appena creata
         res.status(201).json(rows[0]);
     } catch (err) {
-        // 23505 = esiste già una assegnazione non annullata dello stesso corso allo stesso dipendente
         if (err.code === '23505') {
             return res.status(409).json({ errore: 'Il corso è già assegnato a questo dipendente' });
         }
-        // 23514 = vincolo CHECK violato (scadenza precedente alla data di assegnazione)
         if (err.code === '23514') {
             return res.status(400).json({ errore: 'La data di scadenza non può essere precedente a oggi' });
         }
@@ -201,17 +177,13 @@ router.post('/', soloReferente, async (req, res) => {
 });
 
 // PATCH /api/assegnazioni-corsi/:id/annulla
-// Il referente annulla una assegnazione ancora 'Assegnato' (solo referente).
-// L'assegnazione resta nel database con stato 'Annullato'.
 router.patch('/:id/annulla', soloReferente, async (req, res) => {
     const { id } = req.params;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
 
-    // 2. L'assegnazione esiste? È ancora in corso?
     const { rows: esistente } = await pool.query(
         'SELECT stato FROM assegnazioni WHERE assegnazione_id = $1',
         [Number(id)]
@@ -223,7 +195,6 @@ router.patch('/:id/annulla', soloReferente, async (req, res) => {
         return res.status(409).json({ errore: 'Solo le assegnazioni in corso possono essere annullate' });
     }
 
-    // 3. Annullamento. Lo stato nel WHERE evita di annullare una assegnazione appena completata.
     const { rows } = await pool.query(
         `UPDATE assegnazioni
          SET stato = 'Annullato'
@@ -238,18 +209,14 @@ router.patch('/:id/annulla', soloReferente, async (req, res) => {
         return res.status(409).json({ errore: 'Solo le assegnazioni in corso possono essere annullate' });
     }
 
-    // 4. 200 + l'assegnazione annullata
     res.json(rows[0]);
 });
 
-// PATCH /api/assegnazioni-corsi/:id
-// Modifica la scadenza di una assegnazione ancora 'Assegnato' (solo referente).
-// Body: { "dataScadenza": "2027-06-30" }
+// PATCH /api/assegnazioni-corsi/:id        modifica data scadenza
 router.patch('/:id', soloReferente, async (req, res) => {
     const { id } = req.params;
     const { dataScadenza } = req.body;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
@@ -258,7 +225,6 @@ router.patch('/:id', soloReferente, async (req, res) => {
         return res.status(400).json({ errore: 'Data di scadenza non valida (YYYY-MM-DD)' });
     }
 
-    // 2. L'assegnazione esiste? È ancora modificabile?
     const { rows: esistente } = await pool.query(
         'SELECT stato FROM assegnazioni WHERE assegnazione_id = $1',
         [Number(id)]
@@ -271,7 +237,6 @@ router.patch('/:id', soloReferente, async (req, res) => {
     }
 
     try {
-        // 3. Aggiornamento. Lo stato nel WHERE evita modifiche se nel frattempo è stata completata o annullata.
         const { rows } = await pool.query(
             `UPDATE assegnazioni
              SET data_scadenza = $2
@@ -288,10 +253,8 @@ router.patch('/:id', soloReferente, async (req, res) => {
             return res.status(409).json({ errore: 'Solo le assegnazioni in corso possono essere modificate' });
         }
 
-        // 4. 200 + l'assegnazione aggiornata
         res.json(rows[0]);
     } catch (err) {
-        // 23514 = vincolo CHECK violato (scadenza precedente alla data di assegnazione)
         if (err.code === '23514') {
             return res.status(400).json({ errore: 'La data di scadenza non può essere precedente alla data di assegnazione' });
         }
@@ -300,18 +263,14 @@ router.patch('/:id', soloReferente, async (req, res) => {
 });
 
 // PATCH /api/assegnazioni-corsi/:id/completa
-// Il dipendente segna come completata una propria assegnazione ancora 'Assegnato'.
-// DataCompletamento = oggi. L'utente arriva dal token JWT.
 router.patch('/:id/completa', soloDipendente, async (req, res) => {
     const { id } = req.params;
     const utenteId = req.utente.utenteId;
 
-    // 1. Validazione
     if (!/^\d+$/.test(id)) {
         return res.status(400).json({ errore: 'id non valido' });
     }
 
-    // 2. L'assegnazione esiste, è sua ed è ancora in corso?
     const { rows: esistente } = await pool.query(
         'SELECT utente_id AS "utenteId", stato FROM assegnazioni WHERE assegnazione_id = $1',
         [Number(id)]
@@ -326,7 +285,6 @@ router.patch('/:id/completa', soloDipendente, async (req, res) => {
         return res.status(409).json({ errore: 'L\'assegnazione non è in corso (già completata o annullata)' });
     }
 
-    // 3. Completamento. Utente e stato nel WHERE proteggono da modifiche simultanee.
     const { rows } = await pool.query(
         `UPDATE assegnazioni
          SET stato = 'Completato',
@@ -341,7 +299,6 @@ router.patch('/:id/completa', soloDipendente, async (req, res) => {
         return res.status(409).json({ errore: 'L\'assegnazione non è in corso (già completata o annullata)' });
     }
 
-    // 4. 200 + l'assegnazione completata
     res.json(rows[0]);
 });
 

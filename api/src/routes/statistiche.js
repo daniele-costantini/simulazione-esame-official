@@ -3,15 +3,10 @@ const pool = require('../db');
 const { soloReferente } = require('../middleware/ruolo');
 
 // GET /api/statistiche/academy
-// Assegnazioni e completamenti per mese e categoria, con percentuale di completamento (solo referente).
-// Filtri opzionali: ?mese=YYYY-MM  &da=YYYY-MM-DD &a=YYYY-MM-DD (periodo)
-//                   &categoria=<nome>  &dipendente=<id>
-// Il mese è quello della data di assegnazione. Le assegnazioni annullate non contano.
 router.get('/academy', soloReferente, async (req, res) => {
     const { mese, da, a, categoria, dipendente } = req.query;
     const reData = /^\d{4}-\d{2}-\d{2}$/;
 
-    // 1. Validazione dei filtri
     if (mese !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(mese)) {
         return res.status(400).json({ errore: 'mese non valido (YYYY-MM)' });
     }
@@ -28,7 +23,6 @@ router.get('/academy', soloReferente, async (req, res) => {
         return res.status(400).json({ errore: 'dipendente non valido' });
     }
 
-    // 2. Query: i filtri assenti diventano NULL e non restringono il risultato
     const { rows } = await pool.query(
         `SELECT to_char(date_trunc('month', a.data_assegnazione), 'YYYY-MM') AS "mese",
                 cat.nome                                                      AS "categoria",
