@@ -1,0 +1,80 @@
+/* ---------- Filtri e campi ---------- */
+
+.filtri {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px;
+    padding: 16px 18px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--ombra);
+}
+
+.campo {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-h);
+}
+
+.campo input:not([type='checkbox']),
+.campo select,
+.campo textarea {
+    padding: 9px 12px;
+    min-width: 150px;
+    font: inherit;
+    font-weight: 400;
+    color: var(--text-h);
+    background: var(--code-bg);
+    border: 1.5px solid var(--accent-border);
+    border-radius: 8px;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.campo textarea {
+    resize: vertical;
+    min-height: 80px;
+}
+
+.campo input:focus,
+.campo select:focus,
+.campo textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-bg);
+}
+
+.campo-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+}
+
+.campo-check input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
+}
+
+/* ---------- Messaggi ---------- */
+
+.errore-box {
+    padding: 10px 14px;
+    font-size: 14px;
+    color: #b42318;
+    background: #fef3f2;
+    border: 1px solid #fecdca;
+    border-radius: 8px;
+}
+
+.vuoto {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--text);
+}

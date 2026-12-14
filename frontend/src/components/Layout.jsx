@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import Conferma from './Conferma';
-import './Layout.css';
+import '../css/layout.css';
 
 // Cornice delle pagine riservate: barra in alto con i link del ruolo e il pulsante Esci.
 // Va usata dentro <Protetta>, quindi `utente` esiste sempre.

@@ -1,0 +1,87 @@
+/* ---------- Tabelle ---------- */
+
+.tabella-wrap {
+    overflow-x: auto;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--ombra);
+}
+
+.tabella {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.tabella th {
+    padding: 12px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    color: var(--text);
+    background: var(--code-bg);
+    border-bottom: 1px solid var(--border);
+}
+
+.tabella td {
+    padding: 12px 16px;
+    vertical-align: middle;
+    border-bottom: 1px solid var(--border);
+}
+
+.tabella tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.tabella tbody tr:hover {
+    background: var(--accent-bg);
+}
+
+.tabella .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.tabella .titolo-cella {
+    font-weight: 500;
+    color: var(--text-h);
+}
+
+.tabella .sotto {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text);
+}
+
+.tabella .azioni {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+
+/* ---------- Badge ---------- */
+
+.badge {
+    display: inline-block;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 999px;
+    white-space: nowrap;
+    color: var(--c, #475467);
+    background: color-mix(in srgb, var(--c, #475467) 14%, transparent);
+}
+
+.badge-assegnato { --c: #2563eb; }
+.badge-completato,
+.badge-attivo { --c: #16a34a; }
+.badge-scaduto,
+.badge-disattivato { --c: #d92d20; }
+.badge-annullato { --c: #667085; }
+.badge-obbligatorio { --c: #d97706; }

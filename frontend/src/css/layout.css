@@ -1,0 +1,9 @@
+/* Stile condiviso da tutte le pagine riservate. L'ordine conta: responsive.css deve restare ultimo. */
+@import './base.css';
+@import './barra.css';
+@import './pulsanti.css';
+@import './form.css';
+@import './tabelle.css';
+@import './schede.css';
+@import './modale.css';
+@import './responsive.css';
